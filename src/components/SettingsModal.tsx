@@ -2,7 +2,12 @@
 
 import { useState } from "react";
 import { X, KeyRound, Trash2, CheckCircle2, Activity } from "lucide-react";
-import type { AudioMode, ByokConfig, LlmProvider } from "@/types/clinical";
+import {
+  LLM_MODELS_BY_PROVIDER,
+  type AudioMode,
+  type ByokConfig,
+  type LlmProvider,
+} from "@/types/clinical";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -67,11 +72,7 @@ export function SettingsModal({
 
   const handleProviderChange = (provider: LlmProvider) => {
     setLlmProvider(provider);
-    if (provider === "gemini" && llmModel.startsWith("gpt")) {
-      setLlmModel("gemini-4-neon");
-    } else if (provider === "openai" && llmModel.startsWith("gemini")) {
-      setLlmModel("gpt-4o-mini");
-    }
+    setLlmModel(LLM_MODELS_BY_PROVIDER[provider][0].id);
   };
 
   const handleSave = () => {
@@ -82,9 +83,7 @@ export function SettingsModal({
       useIntegratedLlm,
       llmProvider,
       llmKey: llmKey.trim(),
-      llmModel:
-        llmModel.trim() ||
-        (llmProvider === "gemini" ? "gemini-4-neon" : "gpt-4o-mini"),
+      llmModel: llmModel.trim() || LLM_MODELS_BY_PROVIDER[llmProvider][0].id,
     });
     onClose();
   };
@@ -199,7 +198,7 @@ export function SettingsModal({
 
           {useIntegratedLlm && (
             <div className="space-y-3 pt-1">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium mb-1">
                     Proveedor de IA
@@ -212,37 +211,40 @@ export function SettingsModal({
                     className={inputCls}
                   >
                     <option value="gemini">Google Gemini</option>
-                    <option value="openai">OpenAI</option>
+                    <option value="anthropic">Anthropic (Claude)</option>
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs font-medium mb-1">
                     Modelo
                   </label>
-                  <input
-                    type="text"
+                  <select
                     value={llmModel}
                     onChange={(e) => setLlmModel(e.target.value)}
-                    placeholder={
-                      llmProvider === "gemini"
-                        ? "gemini-4-neon"
-                        : "gpt-4o-mini"
-                    }
                     className={inputCls}
-                  />
+                  >
+                    {LLM_MODELS_BY_PROVIDER[llmProvider].map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-medium mb-1">
                   LLM API Key (
-                  {llmProvider === "gemini" ? "Google AI Studio" : "OpenAI"})
+                  {llmProvider === "gemini"
+                    ? "Google AI Studio"
+                    : "Anthropic Console"}
+                  )
                 </label>
                 <input
                   type="password"
                   value={llmKey}
                   onChange={(e) => setLlmKey(e.target.value)}
-                  placeholder={llmProvider === "gemini" ? "AIza..." : "sk-..."}
+                  placeholder={llmProvider === "gemini" ? "AIza..." : "sk-ant-..."}
                   className={inputCls}
                 />
               </div>

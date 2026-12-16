@@ -1,6 +1,50 @@
-export type LlmProvider = "gemini" | "openai";
+export type LlmProvider = "gemini" | "anthropic";
 export type DocType = "ficha" | "indicaciones" | "interconsulta";
 export type AudioMode = "prerecorded" | "streaming";
+
+export interface LlmModelOption {
+  id: string;
+  label: string;
+  inputPerMTok: number;
+  outputPerMTok: number;
+}
+
+export const LLM_MODELS_BY_PROVIDER: Record<LlmProvider, LlmModelOption[]> = {
+  gemini: [
+    {
+      id: "gemini-4-neon",
+      label: "Gemini 4 Neon (Alta precisión clínica · ~$22 CLP/ficha | $3/$15 MTok)",
+      inputPerMTok: 3,
+      outputPerMTok: 15,
+    },
+    {
+      id: "gemini-4-hydrogen",
+      label: "Gemini 4 Hydrogen (Rápido y económico · ~$11 CLP/ficha | $1.50/$7.50 MTok)",
+      inputPerMTok: 1.5,
+      outputPerMTok: 7.5,
+    },
+    {
+      id: "gemini-4-carbon",
+      label: "Gemini 4 Carbon (Casos complejos · ~$29 CLP/ficha | $4/$20 MTok)",
+      inputPerMTok: 4,
+      outputPerMTok: 20,
+    },
+  ],
+  anthropic: [
+    {
+      id: "claude-sonnet-5-5",
+      label: "Claude Sonnet 5.5 (Equilibrio ideal / Alta precisión · ~$14 CLP/ficha | $2/$10 MTok)",
+      inputPerMTok: 2,
+      outputPerMTok: 10,
+    },
+    {
+      id: "claude-haiku-5-5",
+      label: "Claude Haiku 5.5 (Ultra ahorro / Morbilidad simple · <$1 CLP/ficha | $0.10/$0.50 MTok)",
+      inputPerMTok: 0.1,
+      outputPerMTok: 0.5,
+    },
+  ],
+};
 
 export interface ByokConfig {
   deepgramKey: string;

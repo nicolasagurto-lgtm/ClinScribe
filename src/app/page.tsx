@@ -33,6 +33,7 @@ import { anonymizeClinicalText } from "@/utils/anonymize";
 import { buildClipboardPrompt } from "@/utils/promptBuilder";
 import {
   DEFAULT_TEMPLATES,
+  LLM_MODELS_BY_PROVIDER,
   type ByokConfig,
   type ClinicalTemplate,
   type DocType,
@@ -57,12 +58,6 @@ const DEFAULT_BYOK: ByokConfig = {
   llmKey: "",
   llmModel: "gemini-4-neon",
 };
-
-const GEMINI_MODELS = [
-  "gemini-4-neon",
-  "gemini-4-hydrogen",
-  "gemini-4-carbon",
-] as const;
 
 const DOC_TABS: Array<{ id: DocType; label: string }> = [
   { id: "ficha", label: "Ficha Clínica" },
@@ -571,8 +566,24 @@ export default function ClinScribePage() {
   ]);
 
   const activeNoteText = docs[activeDocTab];
-  const ratePerMin = byok.useIntegratedLlm ? 0.0058 : 0.0078;
-  const estimatedCostUsd = ((elapsedSeconds / 60) * ratePerMin).toFixed(4);
+  const audioRatePerMin =
+    byok.audioMode === "prerecorded" && !byok.diarize ? 0.0052 : 0.0078;
+  const audioCostUsd = (elapsedSeconds / 60) * audioRatePerMin;
+
+  const selectedModelMeta =
+    LLM_MODELS_BY_PROVIDER[byok.llmProvider]?.find(
+      (m) => m.id === byok.llmModel
+    ) ?? LLM_MODELS_BY_PROVIDER[byok.llmProvider][0];
+
+  const inputTokens = Math.ceil(
+    (transcript.length + labResults.length + priorContext.length) / 4
+  );
+  const outputTokens = Math.ceil(activeNoteText.length / 4);
+  const llmCostUsd = byok.useIntegratedLlm
+    ? (inputTokens / 1_000_000) * selectedModelMeta.inputPerMTok +
+      (outputTokens / 1_000_000) * selectedModelMeta.outputPerMTok
+    : 0;
+  const estimatedCostUsd = (audioCostUsd + llmCostUsd).toFixed(4);
 
   const shellCls = darkMode
     ? "bg-slate-950 text-slate-100"
@@ -1019,26 +1030,24 @@ export default function ClinScribePage() {
 
               {byok.useIntegratedLlm ? (
                 <>
-                  {byok.llmProvider === "gemini" && (
-                    <select
-                      value={byok.llmModel}
-                      onChange={(e) =>
-                        handleSaveByok({ ...byok, llmModel: e.target.value })
-                      }
-                      title="Modelo Gemini"
-                      className={`text-xs border rounded-lg px-2 py-1.5 ${
-                        darkMode
-                          ? "bg-slate-800 border-slate-700 text-slate-200"
-                          : "bg-white border-slate-300 text-slate-700"
-                      }`}
-                    >
-                      {GEMINI_MODELS.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                  <select
+                    value={byok.llmModel}
+                    onChange={(e) =>
+                      handleSaveByok({ ...byok, llmModel: e.target.value })
+                    }
+                    title="Modelo de IA y costo estimado por ficha"
+                    className={`text-xs border rounded-lg px-2 py-1.5 max-w-[240px] truncate ${
+                      darkMode
+                        ? "bg-slate-800 border-slate-700 text-slate-200"
+                        : "bg-white border-slate-300 text-slate-700"
+                    }`}
+                  >
+                    {LLM_MODELS_BY_PROVIDER[byok.llmProvider].map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
 
                   <button
                     onClick={handleGenerateActiveDoc}

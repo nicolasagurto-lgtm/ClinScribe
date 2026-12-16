@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import OpenAI from "openai";
 import { GoogleGenAI } from "@google/genai";
 
 export const dynamic = "force-dynamic";
@@ -129,7 +128,7 @@ export async function POST(req: NextRequest) {
     const provider = (
       req.headers.get("x-llm-provider") ||
       process.env.LLM_PROVIDER ||
-      "openai"
+      "gemini"
     )
       .trim()
       .toLowerCase();
@@ -140,7 +139,7 @@ export async function POST(req: NextRequest) {
     const model =
       req.headers.get("x-llm-model")?.trim() ||
       process.env.LLM_MODEL ||
-      (provider === "gemini" ? "gemini-4-neon" : "gpt-4o-mini");
+      (provider === "anthropic" ? "claude-sonnet-5-5" : "gemini-4-neon");
 
     if (!apiKey) {
       return NextResponse.json(
@@ -172,23 +171,64 @@ export async function POST(req: NextRequest) {
 
     const encoder = new TextEncoder();
 
-    if (provider === "gemini") {
-      const ai = new GoogleGenAI({ apiKey });
-      const streamResult = await ai.models.generateContentStream({
-        model,
-        contents: userContent,
-        config: {
-          systemInstruction: systemPrompt,
-          temperature: 0.2,
+    if (provider === "anthropic" || model.startsWith("claude-")) {
+      const anthropicRes = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json",
         },
+        body: JSON.stringify({
+          model,
+          max_tokens: 2048,
+          temperature: 0.2,
+          system: systemPrompt,
+          stream: true,
+          messages: [{ role: "user", content: userContent }],
+        }),
       });
+
+      if (!anthropicRes.ok || !anthropicRes.body) {
+        const detail = await anthropicRes.text();
+        return NextResponse.json(
+          { error: "Error de Anthropic al generar la nota.", detail },
+          { status: anthropicRes.status }
+        );
+      }
+
+      const sseReader = anthropicRes.body.getReader();
+      const decoder = new TextDecoder();
 
       const readable = new ReadableStream({
         async start(controller) {
+          let buffer = "";
           try {
-            for await (const chunk of streamResult) {
-              if (chunk.text) {
-                controller.enqueue(encoder.encode(chunk.text));
+            while (true) {
+              const { done, value } = await sseReader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              const lines = buffer.split("\n");
+              buffer = lines.pop() ?? "";
+
+              for (const line of lines) {
+                if (!line.startsWith("data:")) continue;
+                const jsonStr = line.slice(5).trim();
+                if (!jsonStr || jsonStr === "[DONE]") continue;
+                try {
+                  const evt = JSON.parse(jsonStr) as {
+                    type?: string;
+                    delta?: { type?: string; text?: string };
+                  };
+                  if (
+                    evt.type === "content_block_delta" &&
+                    evt.delta?.text
+                  ) {
+                    controller.enqueue(encoder.encode(evt.delta.text));
+                  }
+                } catch {
+                  // Ignorar eventos parciales
+                }
               }
             }
           } catch (err) {
@@ -207,24 +247,22 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const openai = new OpenAI({ apiKey });
-    const completion = await openai.chat.completions.create({
+    const ai = new GoogleGenAI({ apiKey });
+    const streamResult = await ai.models.generateContentStream({
       model,
-      temperature: 0.2,
-      stream: true,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userContent },
-      ],
+      contents: userContent,
+      config: {
+        systemInstruction: systemPrompt,
+        temperature: 0.2,
+      },
     });
 
     const readable = new ReadableStream({
       async start(controller) {
         try {
-          for await (const part of completion) {
-            const delta = part.choices[0]?.delta?.content;
-            if (delta) {
-              controller.enqueue(encoder.encode(delta));
+          for await (const chunk of streamResult) {
+            if (chunk.text) {
+              controller.enqueue(encoder.encode(chunk.text));
             }
           }
         } catch (err) {

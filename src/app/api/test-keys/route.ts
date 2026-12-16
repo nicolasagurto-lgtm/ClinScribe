@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import OpenAI from "openai";
 import { GoogleGenAI } from "@google/genai";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +18,7 @@ export async function POST(req: NextRequest) {
   const llmModel =
     req.headers.get("x-llm-model")?.trim() ||
     process.env.LLM_MODEL ||
-    (llmProvider === "gemini" ? "gemini-4-neon" : "gpt-4o-mini");
+    (llmProvider === "anthropic" ? "claude-sonnet-5-5" : "gemini-4-neon");
 
   const results = {
     deepgram: { ok: false, message: "No configurada" },
@@ -52,7 +51,29 @@ export async function POST(req: NextRequest) {
 
   if (llmKey) {
     try {
-      if (llmProvider === "gemini") {
+      if (llmProvider === "anthropic" || llmModel.startsWith("claude-")) {
+        const antRes = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: {
+            "x-api-key": llmKey,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            model: llmModel,
+            max_tokens: 1,
+            messages: [{ role: "user", content: "ok" }],
+          }),
+        });
+        if (antRes.ok) {
+          results.llm = { ok: true, message: `Anthropic (${llmModel}) OK` };
+        } else {
+          results.llm = {
+            ok: false,
+            message: `Error Anthropic HTTP ${antRes.status}`,
+          };
+        }
+      } else {
         const ai = new GoogleGenAI({ apiKey: llmKey });
         await ai.models.generateContent({
           model: llmModel,
@@ -60,10 +81,6 @@ export async function POST(req: NextRequest) {
           config: { maxOutputTokens: 2 },
         });
         results.llm = { ok: true, message: `Gemini (${llmModel}) OK` };
-      } else {
-        const openai = new OpenAI({ apiKey: llmKey });
-        await openai.models.list();
-        results.llm = { ok: true, message: `OpenAI (${llmModel}) OK` };
       }
     } catch (err) {
       results.llm = {
