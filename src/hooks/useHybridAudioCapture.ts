@@ -8,15 +8,17 @@ export interface AudioLevels {
 }
 
 interface UseHybridAudioCaptureOptions {
-  onAudioChunk: (chunk: Blob) => void;
+  onAudioChunk?: (chunk: Blob) => void;
   includeTabAudio: boolean;
   deviceId?: string;
+  mode?: "prerecorded" | "streaming";
 }
 
 export function useHybridAudioCapture({
   onAudioChunk,
   includeTabAudio,
   deviceId,
+  mode = "prerecorded",
 }: UseHybridAudioCaptureOptions) {
   const [levels, setLevels] = useState<AudioLevels>({ mic: 0, tab: 0 });
   const [isPaused, setIsPaused] = useState(false);
@@ -28,20 +30,33 @@ export function useHybridAudioCapture({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastSoundAtRef = useRef<number>(Date.now());
+  const chunksRef = useRef<Blob[]>([]);
 
-  const stopCapture = useCallback(() => {
+  const stopCapture = useCallback(async (): Promise<Blob | null> => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
 
-    if (recorderRef.current) {
-      if (recorderRef.current.state !== "inactive") {
-        recorderRef.current.stop();
+    let finalBlob: Blob | null = null;
+    const recorder = recorderRef.current;
+
+    if (recorder) {
+      if (recorder.state !== "inactive") {
+        await new Promise<void>((resolve) => {
+          recorder.onstop = () => resolve();
+          recorder.stop();
+        });
       }
-      recorderRef.current.ondataavailable = null;
+      recorder.ondataavailable = null;
+      recorder.onstop = null;
       recorderRef.current = null;
     }
+
+    if (mode === "prerecorded" && chunksRef.current.length > 0) {
+      finalBlob = new Blob(chunksRef.current, { type: "audio/webm" });
+    }
+    chunksRef.current = [];
 
     if (micStreamRef.current) {
       micStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -61,10 +76,12 @@ export function useHybridAudioCapture({
     setIsPaused(false);
     setIsSilentWarning(false);
     setLevels({ mic: 0, tab: 0 });
-  }, []);
+    return finalBlob;
+  }, [mode]);
 
   const startCapture = useCallback(async () => {
-    stopCapture();
+    await stopCapture();
+    chunksRef.current = [];
     lastSoundAtRef.current = Date.now();
 
     const micStream = await navigator.mediaDevices.getUserMedia({
@@ -161,13 +178,17 @@ export function useHybridAudioCapture({
 
     recorder.ondataavailable = (event: BlobEvent) => {
       if (event.data && event.data.size > 0) {
-        onAudioChunk(event.data);
+        if (mode === "prerecorded") {
+          chunksRef.current.push(event.data);
+        } else if (onAudioChunk) {
+          onAudioChunk(event.data);
+        }
       }
     };
 
-    recorder.start(250);
+    recorder.start(mode === "prerecorded" ? 1000 : 250);
     setIsPaused(false);
-  }, [deviceId, includeTabAudio, onAudioChunk, stopCapture]);
+  }, [deviceId, includeTabAudio, mode, onAudioChunk, stopCapture]);
 
   const togglePause = useCallback(() => {
     const recorder = recorderRef.current;
@@ -183,7 +204,7 @@ export function useHybridAudioCapture({
 
   useEffect(() => {
     return () => {
-      stopCapture();
+      void stopCapture();
     };
   }, [stopCapture]);
 

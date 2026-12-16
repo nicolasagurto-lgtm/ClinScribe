@@ -1,8 +1,11 @@
 export type LlmProvider = "gemini" | "openai";
 export type DocType = "ficha" | "indicaciones" | "interconsulta";
+export type AudioMode = "prerecorded" | "streaming";
 
 export interface ByokConfig {
   deepgramKey: string;
+  audioMode: AudioMode;
+  diarize: boolean;
   useIntegratedLlm: boolean;
   llmProvider: LlmProvider;
   llmKey: string;

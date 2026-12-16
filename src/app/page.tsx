@@ -50,11 +50,19 @@ const LOCAL_MIC_KEY = "cliniscribe_mic_v1";
 
 const DEFAULT_BYOK: ByokConfig = {
   deepgramKey: "",
+  audioMode: "prerecorded",
+  diarize: false,
   useIntegratedLlm: false,
   llmProvider: "gemini",
   llmKey: "",
   llmModel: "gemini-4-neon",
 };
+
+const GEMINI_MODELS = [
+  "gemini-4-neon",
+  "gemini-4-hydrogen",
+  "gemini-4-carbon",
+] as const;
 
 const DOC_TABS: Array<{ id: DocType; label: string }> = [
   { id: "ficha", label: "Ficha Clínica" },
@@ -94,6 +102,7 @@ export default function ClinScribePage() {
   // Modo por defecto: Box Presencial (includeTabAudio = false)
   const [includeTabAudio, setIncludeTabAudio] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [isGenerating, setIsGenerating] = useState(false);
   const [refineInstruction, setRefineInstruction] = useState("");
@@ -125,6 +134,7 @@ export default function ClinScribePage() {
     onAudioChunk: sendAudioChunk,
     includeTabAudio,
     deviceId: selectedMicId || undefined,
+    mode: byok.audioMode,
   });
 
   useEffect(() => {
@@ -248,19 +258,25 @@ export default function ClinScribePage() {
         setElapsedSeconds(0);
       }
       try {
-        await connect((finalSegment) => {
-          setTranscript((prev) => {
-            if (!prev) return finalSegment;
-            const separator = finalSegment.startsWith("Hablante ")
-              ? "\n"
-              : " ";
-            return `${prev}${separator}${finalSegment}`;
-          });
-        }, byok.deepgramKey);
+        if (byok.audioMode === "streaming") {
+          await connect(
+            (finalSegment) => {
+              setTranscript((prev) => {
+                if (!prev) return finalSegment;
+                const separator = finalSegment.startsWith("Hablante ")
+                  ? "\n"
+                  : " ";
+                return `${prev}${separator}${finalSegment}`;
+              });
+            },
+            byok.deepgramKey,
+            byok.diarize
+          );
+        }
         await startCapture();
         setIsRecording(true);
       } catch (err) {
-        stopCapture();
+        await stopCapture();
         disconnect();
         setIsRecording(false);
         setUiError(
@@ -270,14 +286,64 @@ export default function ClinScribePage() {
         );
       }
     },
-    [byok.deepgramKey, connect, disconnect, startCapture, stopCapture]
+    [
+      byok.audioMode,
+      byok.deepgramKey,
+      byok.diarize,
+      connect,
+      disconnect,
+      startCapture,
+      stopCapture,
+    ]
   );
 
-  const handleStopConsultation = useCallback(() => {
-    stopCapture();
+  const handleStopConsultation = useCallback(async () => {
+    const audioBlob = await stopCapture();
     disconnect();
     setIsRecording(false);
-  }, [disconnect, stopCapture]);
+
+    if (byok.audioMode === "prerecorded" && audioBlob && audioBlob.size > 0) {
+      setIsTranscribing(true);
+      setUiError(null);
+      try {
+        const formData = new FormData();
+        formData.append("audio", audioBlob, "consulta.webm");
+
+        const headers: Record<string, string> = {};
+        if (byok.deepgramKey.trim()) {
+          headers["x-deepgram-key"] = byok.deepgramKey.trim();
+        }
+        headers["x-diarize"] = byok.diarize ? "true" : "false";
+
+        const res = await fetch("/api/deepgram-transcribe", {
+          method: "POST",
+          headers,
+          body: formData,
+        });
+
+        const data = (await res.json().catch(() => ({}))) as {
+          transcript?: string;
+          error?: string;
+        };
+
+        if (!res.ok) {
+          throw new Error(data.error || "Error al transcribir el audio.");
+        }
+
+        if (data.transcript) {
+          setTranscript((prev) =>
+            prev ? `${prev}\n${data.transcript}` : data.transcript!
+          );
+        }
+      } catch (err) {
+        setUiError(
+          err instanceof Error ? err.message : "Error al transcribir audio."
+        );
+      } finally {
+        setIsTranscribing(false);
+      }
+    }
+  }, [byok.audioMode, byok.deepgramKey, byok.diarize, disconnect, stopCapture]);
 
   const streamDocument = useCallback(
     async (payload: {
@@ -449,7 +515,7 @@ export default function ClinScribePage() {
   }, [transcript]);
 
   const handleClearSession = useCallback(() => {
-    handleStopConsultation();
+    void handleStopConsultation();
     setTranscript("");
     setLabResults("");
     setPriorContext("");
@@ -656,7 +722,7 @@ export default function ClinScribePage() {
                 )}
               </button>
               <button
-                onClick={handleStopConsultation}
+                onClick={() => void handleStopConsultation()}
                 className="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium px-3 py-2 rounded-lg transition cursor-pointer"
               >
                 <Square className="w-3.5 h-3.5" /> Finalizar
@@ -743,7 +809,15 @@ export default function ClinScribePage() {
                 isConnected ? "bg-emerald-500 animate-pulse" : "bg-slate-400"
               }`}
             />
-            <span>{isConnected ? "Streaming activo" : "En espera"}</span>
+            <span>
+              {isTranscribing
+                ? "Transcribiendo audio..."
+                : isConnected
+                ? "Streaming activo"
+                : isRecording
+                ? "Grabando (Pregrabado)"
+                : "En espera"}
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -945,6 +1019,27 @@ export default function ClinScribePage() {
 
               {byok.useIntegratedLlm ? (
                 <>
+                  {byok.llmProvider === "gemini" && (
+                    <select
+                      value={byok.llmModel}
+                      onChange={(e) =>
+                        handleSaveByok({ ...byok, llmModel: e.target.value })
+                      }
+                      title="Modelo Gemini"
+                      className={`text-xs border rounded-lg px-2 py-1.5 ${
+                        darkMode
+                          ? "bg-slate-800 border-slate-700 text-slate-200"
+                          : "bg-white border-slate-300 text-slate-700"
+                      }`}
+                    >
+                      {GEMINI_MODELS.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
                   <button
                     onClick={handleGenerateActiveDoc}
                     disabled={

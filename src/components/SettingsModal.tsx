@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { X, KeyRound, Trash2, CheckCircle2, Activity } from "lucide-react";
-import type { ByokConfig, LlmProvider } from "@/types/clinical";
+import type { AudioMode, ByokConfig, LlmProvider } from "@/types/clinical";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -22,6 +22,8 @@ export function SettingsModal({
   onClear,
 }: SettingsModalProps) {
   const [deepgramKey, setDeepgramKey] = useState(config.deepgramKey);
+  const [audioMode, setAudioMode] = useState<AudioMode>(config.audioMode);
+  const [diarize, setDiarize] = useState(config.diarize);
   const [useIntegratedLlm, setUseIntegratedLlm] = useState(
     config.useIntegratedLlm
   );
@@ -75,6 +77,8 @@ export function SettingsModal({
   const handleSave = () => {
     onSave({
       deepgramKey: deepgramKey.trim(),
+      audioMode,
+      diarize,
       useIntegratedLlm,
       llmProvider,
       llmKey: llmKey.trim(),
@@ -152,6 +156,33 @@ export function SettingsModal({
               3. Pégala arriba. Con esto ya puedes transcribir y copiar prompts
               gratis a tu Gemini o Claude web.
             </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 pt-1">
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Modo de audio Deepgram
+              </label>
+              <select
+                value={audioMode}
+                onChange={(e) => setAudioMode(e.target.value as AudioMode)}
+                className={inputCls}
+              >
+                <option value="prerecorded">Pregrabado (Ahorro)</option>
+                <option value="streaming">Streaming en vivo</option>
+              </select>
+            </div>
+            <label className="flex items-center justify-between gap-2 pt-5 cursor-pointer select-none">
+              <span className="text-xs font-medium">
+                Separar hablantes (Diarize)
+              </span>
+              <input
+                type="checkbox"
+                checked={diarize}
+                onChange={(e) => setDiarize(e.target.checked)}
+                className="rounded border-slate-300 text-sky-600"
+              />
+            </label>
           </div>
 
           <label className="flex items-center justify-between gap-2 pt-2 border-t border-slate-500/20 cursor-pointer select-none">

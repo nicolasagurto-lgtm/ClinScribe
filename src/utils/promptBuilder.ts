@@ -20,7 +20,7 @@ export function buildClipboardPrompt(params: {
   } = params;
 
   const plainRule =
-    "FORMATO: Usa exclusivamente texto plano con títulos en MAYÚSCULAS y guiones (-). Prohibido usar símbolos Markdown (**, *, ###) o LaTeX. NO inventes datos no mencionados.";
+    "IMPORTANTE: La transcripción viene en flujo continuo sin etiquetas de hablante; discrimina rigurosamente entre el relato del paciente/acompañante y las preguntas o hallazgos del médico. FORMATO: Usa exclusivamente texto plano con títulos en MAYÚSCULAS y guiones (-). Prohibido usar símbolos Markdown (**, *, ###) o LaTeX. NO inventes datos no mencionados.";
 
   let headerInstruction = "";
   if (docType === "indicaciones") {

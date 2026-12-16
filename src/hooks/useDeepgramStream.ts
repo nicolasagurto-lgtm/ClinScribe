@@ -86,6 +86,7 @@ export function useDeepgramStream() {
   const onFinalCallbackRef = useRef<((segment: string) => void) | null>(null);
   const lastSpeakerRef = useRef<number | null>(null);
   const deepgramKeyRef = useRef<string | undefined>(undefined);
+  const diarizeRef = useRef<boolean>(false);
 
   const clearReconnectTimer = () => {
     if (reconnectTimerRef.current) {
@@ -143,7 +144,7 @@ export function useDeepgramStream() {
       smart_format: "true",
       interim_results: "true",
       punctuate: "true",
-      diarize: "true",
+      diarize: diarizeRef.current ? "true" : "false",
       mip_opt_out: "true",
     });
 
@@ -212,12 +213,14 @@ export function useDeepgramStream() {
   const connect = useCallback(
     async (
       onFinalTranscript: (segment: string) => void,
-      deepgramKey?: string
+      deepgramKey?: string,
+      diarize = false
     ) => {
       intentionalCloseRef.current = false;
       reconnectAttemptsRef.current = 0;
       lastSpeakerRef.current = null;
       deepgramKeyRef.current = deepgramKey;
+      diarizeRef.current = diarize;
       onFinalCallbackRef.current = onFinalTranscript;
       setError(null);
       await openConnection();
