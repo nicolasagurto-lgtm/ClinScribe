@@ -136,6 +136,16 @@ export default function ClinScribePage() {
     mode: byok.audioMode,
   });
 
+  const refreshMicDevices = useCallback(async () => {
+    try {
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      setMicDevices(devices.filter((d) => d.kind === "audioinput"));
+    } catch {
+      // Ignorar si no hay permisos aún
+    }
+  }, []);
+
   useEffect(() => {
     try {
       const savedByok = localStorage.getItem(LOCAL_BYOK_KEY);
@@ -177,17 +187,15 @@ export default function ClinScribePage() {
       // Ignorar errores de parseo
     }
 
-    const loadMics = async () => {
-      try {
-        if (!navigator.mediaDevices?.enumerateDevices) return;
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        setMicDevices(devices.filter((d) => d.kind === "audioinput"));
-      } catch {
-        // Ignorar si no hay permisos aún
-      }
+    void refreshMicDevices();
+    navigator.mediaDevices?.addEventListener?.("devicechange", refreshMicDevices);
+    return () => {
+      navigator.mediaDevices?.removeEventListener?.(
+        "devicechange",
+        refreshMicDevices
+      );
     };
-    void loadMics();
-  }, []);
+  }, [refreshMicDevices]);
 
   useEffect(() => {
     sessionStorage.setItem(SESSION_TRANSCRIPT_KEY, transcript);
@@ -276,6 +284,7 @@ export default function ClinScribePage() {
           );
         }
         await startCapture();
+        void refreshMicDevices();
         setIsRecording(true);
       } catch (err) {
         await stopCapture();
