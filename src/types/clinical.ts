@@ -54,6 +54,7 @@ export interface ByokConfig {
   llmProvider: LlmProvider;
   llmKey: string;
   llmModel: string;
+  syncKeysToCloud?: boolean;
 }
 
 export interface ClinicalTemplate {

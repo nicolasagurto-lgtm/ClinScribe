@@ -23,12 +23,16 @@ import {
   ChevronDown,
   ChevronUp,
   HelpCircle,
+  Cloud,
 } from "lucide-react";
+import type { User } from "@supabase/supabase-js";
 import { useDeepgramStream } from "@/hooks/useDeepgramStream";
 import { useHybridAudioCapture } from "@/hooks/useHybridAudioCapture";
 import { SettingsModal } from "@/components/SettingsModal";
 import { TemplatesModal } from "@/components/TemplatesModal";
 import { QuickGuideModal } from "@/components/QuickGuideModal";
+import { AuthModal } from "@/components/AuthModal";
+import { getSupabaseBrowserClient } from "@/utils/supabaseClient";
 import {
   anonymizeClinicalText,
   sanitizeClinicalTranscript,
@@ -112,6 +116,8 @@ export default function ClinScribePage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
 
   const {
     isConnected,
@@ -235,19 +241,202 @@ export default function ClinScribePage() {
     );
   }, []);
 
-  const handleSaveByok = useCallback((next: ByokConfig) => {
-    setByok(next);
-    localStorage.setItem(LOCAL_BYOK_KEY, JSON.stringify(next));
-  }, []);
+  const syncWithSupabase = useCallback(async (currentUser: User) => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    // 1. Fusionar plantillas locales con Supabase
+    const { data: remoteTemplates } = await supabase
+      .from("user_templates")
+      .select("id, name, content")
+      .eq("user_id", currentUser.id);
+
+    const localCustom = templates.filter((t) => !t.isDefault);
+    const remoteMap = new Map<string, ClinicalTemplate>();
+    (remoteTemplates ?? []).forEach((rt) => {
+      remoteMap.set(rt.id, {
+        id: rt.id,
+        name: rt.name,
+        prompt: rt.content,
+        isDefault: false,
+      });
+    });
+
+    for (const lt of localCustom) {
+      if (!remoteMap.has(lt.id)) {
+        remoteMap.set(lt.id, lt);
+        await supabase.from("user_templates").upsert({
+          id: lt.id,
+          user_id: currentUser.id,
+          name: lt.name,
+          content: lt.prompt,
+        });
+      }
+    }
+
+    const merged = [...DEFAULT_TEMPLATES, ...Array.from(remoteMap.values())];
+    setTemplates(merged);
+    localStorage.setItem(LOCAL_TEMPLATES_KEY, JSON.stringify(merged));
+
+    // 2. Cargar preferencias y llaves cifradas si existen
+    const { data: settings } = await supabase
+      .from("user_settings")
+      .select("*")
+      .eq("user_id", currentUser.id)
+      .maybeSingle();
+
+    if (settings) {
+      let decryptedDg = "";
+      let decryptedLlm = "";
+      if (settings.encrypted_deepgram_key || settings.encrypted_llm_key) {
+        const res = await fetch("/api/settings/keys", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "decrypt",
+            deepgramKey: settings.encrypted_deepgram_key,
+            llmKey: settings.encrypted_llm_key,
+          }),
+        });
+        if (res.ok) {
+          const dec = (await res.json()) as {
+            deepgramKey?: string;
+            llmKey?: string;
+          };
+          decryptedDg = dec.deepgramKey || "";
+          decryptedLlm = dec.llmKey || "";
+        }
+      }
+
+      setByok((prev) => {
+        const next: ByokConfig = {
+          ...prev,
+          llmProvider:
+            (settings.llm_provider as ByokConfig["llmProvider"]) ||
+            prev.llmProvider,
+          llmModel: settings.llm_model || prev.llmModel,
+          audioMode:
+            (settings.audio_mode as ByokConfig["audioMode"]) || prev.audioMode,
+          deepgramKey: decryptedDg || prev.deepgramKey,
+          llmKey: decryptedLlm || prev.llmKey,
+          syncKeysToCloud: Boolean(
+            settings.encrypted_deepgram_key || settings.encrypted_llm_key
+          ),
+        };
+        localStorage.setItem(LOCAL_BYOK_KEY, JSON.stringify(next));
+        return next;
+      });
+    }
+  }, [templates]);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    void supabase.auth.getUser().then(({ data }) => {
+      if (data.user) {
+        setUser(data.user);
+        void syncWithSupabase(data.user);
+      }
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextUser = session?.user ?? null;
+      setUser(nextUser);
+      if (nextUser) {
+        void syncWithSupabase(nextUser);
+      }
+    });
+
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, [syncWithSupabase]);
+
+  const handleSaveByok = useCallback(
+    async (next: ByokConfig) => {
+      setByok(next);
+      localStorage.setItem(LOCAL_BYOK_KEY, JSON.stringify(next));
+
+      const supabase = getSupabaseBrowserClient();
+      if (supabase && user) {
+        let encryptedDeepgramKey: string | null = null;
+        let encryptedLlmKey: string | null = null;
+
+        if (next.syncKeysToCloud && (next.deepgramKey || next.llmKey)) {
+          const res = await fetch("/api/settings/keys", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "encrypt",
+              deepgramKey: next.deepgramKey,
+              llmKey: next.llmKey,
+            }),
+          });
+          if (res.ok) {
+            const enc = (await res.json()) as {
+              encryptedDeepgramKey?: string | null;
+              encryptedLlmKey?: string | null;
+            };
+            encryptedDeepgramKey = enc.encryptedDeepgramKey ?? null;
+            encryptedLlmKey = enc.encryptedLlmKey ?? null;
+          }
+        }
+
+        await supabase.from("user_settings").upsert({
+          user_id: user.id,
+          llm_provider: next.llmProvider,
+          llm_model: next.llmModel,
+          audio_mode: next.audioMode,
+          encrypted_deepgram_key: encryptedDeepgramKey,
+          encrypted_llm_key: encryptedLlmKey,
+          updated_at: new Date().toISOString(),
+        });
+      }
+    },
+    [user]
+  );
 
   const handleClearByok = useCallback(() => {
     setByok(DEFAULT_BYOK);
     localStorage.removeItem(LOCAL_BYOK_KEY);
   }, []);
 
-  const handleSaveTemplates = useCallback((next: ClinicalTemplate[]) => {
-    setTemplates(next);
-    localStorage.setItem(LOCAL_TEMPLATES_KEY, JSON.stringify(next));
+  const handleSaveTemplates = useCallback(
+    async (next: ClinicalTemplate[]) => {
+      setTemplates(next);
+      localStorage.setItem(LOCAL_TEMPLATES_KEY, JSON.stringify(next));
+
+      const supabase = getSupabaseBrowserClient();
+      if (supabase && user) {
+        const custom = next.filter((t) => !t.isDefault);
+        await supabase
+          .from("user_templates")
+          .delete()
+          .eq("user_id", user.id);
+
+        if (custom.length > 0) {
+          await supabase.from("user_templates").insert(
+            custom.map((t) => ({
+              id: t.id,
+              user_id: user.id,
+              name: t.name,
+              content: t.prompt,
+              updated_at: new Date().toISOString(),
+            }))
+          );
+        }
+      }
+    },
+    [user]
+  );
+
+  const handleSignOut = useCallback(async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    setUser(null);
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -760,6 +949,23 @@ export default function ClinScribePage() {
           )}
 
           <button
+            onClick={() => setAuthOpen(true)}
+            title="Iniciar sesión / Sincronizar entre boxes"
+            className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-2 rounded-lg border transition cursor-pointer ${
+              user
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                : darkMode
+                ? "border-slate-700 hover:bg-slate-800 text-slate-200"
+                : "border-slate-200 hover:bg-slate-100 text-slate-700"
+            }`}
+          >
+            <Cloud className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">
+              {user ? user.email?.split("@")[0] : "Sincronizar"}
+            </span>
+          </button>
+
+          <button
             onClick={() => setGuideOpen(true)}
             title="Guía rápida (2 minutos)"
             className={`inline-flex items-center gap-1 text-xs font-medium px-2.5 py-2 rounded-lg border transition cursor-pointer ${
@@ -1036,21 +1242,31 @@ export default function ClinScribePage() {
 
             <div className="flex items-center gap-2 pb-2">
               {activeDocTab === "ficha" && (
-                <select
-                  value={selectedTemplateId}
-                  onChange={(e) => setSelectedTemplateId(e.target.value)}
-                  className={`text-xs border rounded-lg px-2.5 py-1.5 ${
-                    darkMode
-                      ? "bg-slate-800 border-slate-700 text-slate-200"
-                      : "bg-white border-slate-300 text-slate-700"
-                  }`}
-                >
-                  {templates.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-1">
+                  <select
+                    value={selectedTemplateId}
+                    onChange={(e) => setSelectedTemplateId(e.target.value)}
+                    className={`text-xs border rounded-lg px-2.5 py-1.5 ${
+                      darkMode
+                        ? "bg-slate-800 border-slate-700 text-slate-200"
+                        : "bg-white border-slate-300 text-slate-700"
+                    }`}
+                  >
+                    {templates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setTemplatesOpen(true)}
+                    title="Crear o editar plantillas"
+                    className="text-xs font-medium px-2 py-1.5 rounded-lg border border-sky-500/30 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 cursor-pointer"
+                  >
+                    + Plantilla
+                  </button>
+                </div>
               )}
 
               {byok.useIntegratedLlm ? (
@@ -1233,9 +1449,10 @@ export default function ClinScribePage() {
       <TemplatesModal
         isOpen={templatesOpen}
         templates={templates}
+        byok={byok}
         darkMode={darkMode}
         onClose={() => setTemplatesOpen(false)}
-        onSaveTemplates={handleSaveTemplates}
+        onSaveTemplates={(next) => void handleSaveTemplates(next)}
       />
 
       <QuickGuideModal
@@ -1243,6 +1460,14 @@ export default function ClinScribePage() {
         darkMode={darkMode}
         onClose={() => setGuideOpen(false)}
         onOpenSettings={() => setSettingsOpen(true)}
+      />
+
+      <AuthModal
+        isOpen={authOpen}
+        user={user}
+        darkMode={darkMode}
+        onClose={() => setAuthOpen(false)}
+        onSignOut={() => void handleSignOut()}
       />
     </div>
   );

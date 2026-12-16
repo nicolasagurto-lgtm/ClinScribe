@@ -32,6 +32,9 @@ export function SettingsModal({
   const [useIntegratedLlm, setUseIntegratedLlm] = useState(
     config.useIntegratedLlm
   );
+  const [syncKeysToCloud, setSyncKeysToCloud] = useState(
+    Boolean(config.syncKeysToCloud)
+  );
   const [llmProvider, setLlmProvider] = useState<LlmProvider>(
     config.llmProvider
   );
@@ -84,6 +87,7 @@ export function SettingsModal({
       llmProvider,
       llmKey: llmKey.trim(),
       llmModel: llmModel.trim() || LLM_MODELS_BY_PROVIDER[llmProvider][0].id,
+      syncKeysToCloud,
     });
     onClose();
   };
@@ -183,6 +187,18 @@ export function SettingsModal({
               />
             </label>
           </div>
+
+          <label className="flex items-center justify-between gap-2 pt-2 border-t border-slate-500/20 cursor-pointer select-none">
+            <span className="text-xs font-medium">
+              Sincronizar mis API Keys cifradas entre boxes (AES-256-GCM)
+            </span>
+            <input
+              type="checkbox"
+              checked={syncKeysToCloud}
+              onChange={(e) => setSyncKeysToCloud(e.target.checked)}
+              className="rounded border-slate-300 text-sky-600"
+            />
+          </label>
 
           <label className="flex items-center justify-between gap-2 pt-2 border-t border-slate-500/20 cursor-pointer select-none">
             <span className="text-xs font-medium">
