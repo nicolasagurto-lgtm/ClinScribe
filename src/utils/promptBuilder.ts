@@ -20,7 +20,7 @@ export function buildClipboardPrompt(params: {
   } = params;
 
   const plainRule =
-    "IMPORTANTE: La transcripción viene en flujo continuo sin etiquetas de hablante; discrimina rigurosamente entre el relato del paciente/acompañante y las preguntas o hallazgos del médico. FORMATO: Usa exclusivamente texto plano con títulos en MAYÚSCULAS y guiones (-). Prohibido usar símbolos Markdown (**, *, ###) o LaTeX. NO inventes datos no mencionados.";
+    "IMPORTANTE: La transcripción viene en flujo continuo sin etiquetas de hablante; discrimina rigurosamente entre el relato del paciente/acompañante y las preguntas o hallazgos del médico. PRIVACIDAD: Omite estrictamente cualquier nombre propio, apellido, RUT, teléfono o dirección que haya quedado en el texto; refiérete siempre como 'el paciente' o 'la paciente' para que el médico complete la identificación únicamente al pegar en AVIS o Rayen. FORMATO: Usa exclusivamente texto plano con títulos en MAYÚSCULAS y guiones (-). Prohibido usar símbolos Markdown (**, *, ###) o LaTeX. NO inventes datos no mencionados.";
 
   let headerInstruction = "";
   if (docType === "indicaciones") {

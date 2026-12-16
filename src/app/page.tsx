@@ -29,7 +29,10 @@ import { useHybridAudioCapture } from "@/hooks/useHybridAudioCapture";
 import { SettingsModal } from "@/components/SettingsModal";
 import { TemplatesModal } from "@/components/TemplatesModal";
 import { QuickGuideModal } from "@/components/QuickGuideModal";
-import { anonymizeClinicalText } from "@/utils/anonymize";
+import {
+  anonymizeClinicalText,
+  sanitizeClinicalTranscript,
+} from "@/utils/anonymize";
 import { buildClipboardPrompt } from "@/utils/promptBuilder";
 import {
   DEFAULT_TEMPLATES,
@@ -73,6 +76,7 @@ function formatTimer(seconds: number): string {
 
 export default function ClinScribePage() {
   const [transcript, setTranscript] = useState("");
+  const [redactedCount, setRedactedCount] = useState(0);
   const [labResults, setLabResults] = useState("");
   const [labsOpen, setLabsOpen] = useState(false);
   const [priorContext, setPriorContext] = useState("");
@@ -256,12 +260,15 @@ export default function ClinScribePage() {
         if (byok.audioMode === "streaming") {
           await connect(
             (finalSegment) => {
+              const { sanitized, redactedCount: count } =
+                sanitizeClinicalTranscript(finalSegment);
+              if (count > 0) setRedactedCount((c) => c + count);
               setTranscript((prev) => {
-                if (!prev) return finalSegment;
-                const separator = finalSegment.startsWith("Hablante ")
+                if (!prev) return sanitized;
+                const separator = sanitized.startsWith("Hablante ")
                   ? "\n"
                   : " ";
-                return `${prev}${separator}${finalSegment}`;
+                return `${prev}${separator}${sanitized}`;
               });
             },
             byok.deepgramKey,
@@ -326,9 +333,10 @@ export default function ClinScribePage() {
         }
 
         if (data.transcript) {
-          setTranscript((prev) =>
-            prev ? `${prev}\n${data.transcript}` : data.transcript!
-          );
+          const { sanitized, redactedCount: count } =
+            sanitizeClinicalTranscript(data.transcript);
+          if (count > 0) setRedactedCount((c) => c + count);
+          setTranscript((prev) => (prev ? `${prev}\n${sanitized}` : sanitized));
         }
       } catch (err) {
         setUiError(
@@ -512,6 +520,7 @@ export default function ClinScribePage() {
   const handleClearSession = useCallback(() => {
     void handleStopConsultation();
     setTranscript("");
+    setRedactedCount(0);
     setLabResults("");
     setPriorContext("");
     setLocalFirstName("");
@@ -891,10 +900,17 @@ export default function ClinScribePage() {
         <section
           className={`border rounded-2xl shadow-xs flex flex-col overflow-hidden ${panelCls}`}
         >
-          <div className="px-4 py-3 border-b border-slate-500/15 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider opacity-80">
-              1. Transcripción en vivo (Diarizada)
-            </h2>
+          <div className="px-4 py-3 border-b border-slate-500/15 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider opacity-80">
+                1. Transcripción en vivo
+              </h2>
+              {redactedCount > 0 && (
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-medium">
+                  Filtro de privacidad activo: datos personales omitidos
+                </span>
+              )}
+            </div>
             <span className="text-[11px] opacity-50">
               {transcript.length} caracteres
             </span>

@@ -21,7 +21,8 @@ function buildSystemPrompt(
   templateName: string,
   customPrompt?: string
 ): string {
-  const plainTextRule = `FORMATO DE TEXTO PLANO LIMPIO: Usa exclusivamente texto plano estructurado con títulos en MAYÚSCULAS y viñetas simples con guiones (-). Queda estrictamente PROHIBIDO usar símbolos Markdown (como **, *, ###, \`\`\`) o sintaxis LaTeX.`;
+  const plainTextRule = `FORMATO DE TEXTO PLANO LIMPIO: Usa exclusivamente texto plano estructurado con títulos en MAYÚSCULAS y viñetas simples con guiones (-). Queda estrictamente PROHIBIDO usar símbolos Markdown (como **, *, ###, \`\`\`) o sintaxis LaTeX.
+PRIVACIDAD OBLIGATORIA: Omite estrictamente cualquier nombre propio, apellido, RUT, teléfono o dirección que haya quedado en el texto; refiérete siempre como 'el paciente' o 'la paciente' para que el médico complete la identificación únicamente al pegar en AVIS o Rayen.`;
 
   if (docType === "indicaciones") {
     return `Eres un médico clínico empático y claro. A partir de la transcripción de la consulta, redacta las INDICACIONES PARA EL PACIENTE en español sencillo, ordenado y comprensible.

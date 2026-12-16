@@ -2,9 +2,41 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
+async function callDeepgramListen(
+  apiKey: string,
+  audioBuffer: ArrayBuffer,
+  contentType: string,
+  diarize: boolean,
+  withRedact: boolean
+) {
+  const params = new URLSearchParams({
+    model: "nova-3-medical",
+    language: "multi",
+    smart_format: "true",
+    punctuate: "true",
+    diarize: diarize ? "true" : "false",
+    mip_opt_out: "true",
+  });
+
+  if (withRedact) {
+    params.append("redact", "pci");
+    params.append("redact", "pii");
+  }
+
+  return fetch(`https://api.deepgram.com/v1/listen?${params.toString()}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Token ${apiKey}`,
+      "Content-Type": contentType || "audio/webm",
+    },
+    body: audioBuffer,
+    cache: "no-store",
+  });
+}
+
 /**
  * Transcribe audio pregrabado usando Deepgram REST API (nova-3-medical)
- * sin guardar archivos en disco.
+ * con redacción nativa PII/PCI y fallback automático si la API devuelve 400.
  */
 export async function POST(req: NextRequest) {
   const apiKey =
@@ -33,27 +65,25 @@ export async function POST(req: NextRequest) {
     }
 
     const arrayBuffer = await audioFile.arrayBuffer();
-    const params = new URLSearchParams({
-      model: "nova-3-medical",
-      language: "multi",
-      smart_format: "true",
-      punctuate: "true",
-      diarize: diarize ? "true" : "false",
-      mip_opt_out: "true",
-    });
+    const contentType = audioFile.type || "audio/webm";
 
-    const dgRes = await fetch(
-      `https://api.deepgram.com/v1/listen?${params.toString()}`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Token ${apiKey}`,
-          "Content-Type": audioFile.type || "audio/webm",
-        },
-        body: arrayBuffer,
-        cache: "no-store",
-      }
+    let dgRes = await callDeepgramListen(
+      apiKey,
+      arrayBuffer,
+      contentType,
+      diarize,
+      true
     );
+
+    if (dgRes.status === 400) {
+      dgRes = await callDeepgramListen(
+        apiKey,
+        arrayBuffer,
+        contentType,
+        diarize,
+        false
+      );
+    }
 
     if (!dgRes.ok) {
       const detail = await dgRes.text();
